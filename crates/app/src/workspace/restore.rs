@@ -45,10 +45,9 @@ impl Workspace {
         // The tab open now, when it stands for a tab of the session's workspace.
         let mut kept_in_workspace = None;
         if let Some(path) = showing
-            && let Some(ix) = session
-                .tabs
-                .iter()
-                .position(|t| t.panes.len() == 1 && t.panes[0] == path)
+            && let Some(ix) = session.tabs.iter().position(|t| {
+                t.panes.len() == 1 && crate::explorer::same_folder(&t.panes[0], &path)
+            })
         {
             let saved = session.tabs.remove(ix);
             if let Some(tab) = self.tabs.get_mut(self.active) {

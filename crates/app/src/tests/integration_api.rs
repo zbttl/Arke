@@ -159,6 +159,31 @@ fn state_lists_tabs_and_both_sides_of_a_split(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn external_reveal_selects_a_new_file_without_a_watch_event(cx: &mut TestAppContext) {
+    let fs = folders();
+    let work = Path::new(r"C:\work");
+    let (ws, cx) = setup_workspace(cx, Arc::clone(&fs), r"C:\work");
+    let view = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &view, "initial listing", loaded(r"C:\work"));
+    fs.add_file(work, "fresh.txt", 5);
+    assert!(!view.update(cx, |e, _| {
+        view_names(e).iter().any(|name| name == "fresh.txt")
+    }));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.open_external(
+            arke_core::takeover::Target::Folder(work.to_path_buf()),
+            vec![Arc::from("fresh.txt")],
+            window,
+            cx,
+        );
+    });
+    wait_until(cx, &view, "fresh file selected in the reused tab", |e| {
+        selected_name(e).as_deref() == Some("fresh.txt") && selected_names(e) == ["fresh.txt"]
+    });
+    assert_eq!(ws.update(cx, |ws, _| ws.tab_views().count()), 1);
+}
+
+#[gpui::test]
 fn home_shows_as_its_own_kind(cx: &mut TestAppContext) {
     let (ws, cx) = start(cx);
     open_home(cx, false);

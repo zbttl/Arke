@@ -868,16 +868,64 @@ impl Explorer {
             return false;
         }
         let first = Arc::clone(&names[0]);
+        let single = names.len() == 1;
         self.selection = Selection::default();
         self.selection.select_names(names);
-        self.selection.set_cursor_name(Some(first));
+        self.selection.set_cursor_name(Some(Arc::clone(&first)));
         self.cursor = None;
         self.scroll_to_cursor = Some(ScrollStrategy::Center);
-        // The folder is already listed, so nothing else will place the cursor: do it now, which
-        // also scrolls the item to the middle.
         self.resolve_cursor();
+        if single
+            && self.cursor.is_none()
+            && !self.search.mode
+            && let Some(model) = &self.model
+            && model.complete
+            && !model.entries.iter().any(|entry| entry.name == first)
+        {
+            self.relist_missing_external_item(model.path.clone(), first, cx);
+        }
         cx.notify();
         true
+    }
+
+    /// A shell reveal can beat the watcher. Probe off the UI thread, then relist once if
+    /// the request is still current. Do not relist a share to chase a missing selection.
+    fn relist_missing_external_item(&self, path: PathBuf, name: Arc<str>, cx: &mut Context<Self>) {
+        let leaf = Path::new(name.as_ref());
+        if leaf.file_name() != Some(leaf.as_os_str()) || arke_core::remote::is_remote(&path) {
+            return;
+        }
+        let fs = Arc::clone(&self.services.fs);
+        let probe = path.join(leaf);
+        let folder = path.clone();
+        let generation = self.dir_service.current_gen();
+        let revision = self.selection.revision();
+        let show_hidden = self.display.show_hidden;
+        let (tx, rx) = flume::bounded(1);
+        spawn_thread("external-select-stat", move || {
+            let exists = !crate::platform::sys::is_network_path(&folder)
+                && fs
+                    .stat(&probe)
+                    .is_ok_and(|entry| show_hidden || !entry.is_hidden());
+            let _ = tx.send(exists);
+        });
+        cx.spawn(async move |this, cx| {
+            if !matches!(rx.recv_async().await, Ok(true)) {
+                return;
+            }
+            let _ = this.update(cx, |this, cx| {
+                if this.dir_service.current_gen() == generation
+                    && this.pending.is_none()
+                    && this.cursor.is_none()
+                    && !this.search.mode
+                    && this.selection.revision() == revision
+                    && this.selection.cursor_name() == Some(&name)
+                {
+                    this.navigate_selecting_all(path, NavKind::Refresh, vec![name], cx);
+                }
+            });
+        })
+        .detach();
     }
 
     pub(super) fn reload(&mut self, cx: &mut Context<Self>) {

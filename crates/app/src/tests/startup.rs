@@ -94,6 +94,33 @@ fn restores_last_session_tabs(cx: &mut TestAppContext) {
     });
 }
 
+/// A shell open may spell a Windows directory differently from the saved session.
+#[cfg(windows)]
+#[gpui::test]
+fn external_open_restores_equivalent_windows_path_without_duplicate(cx: &mut TestAppContext) {
+    let fs = FakeFs::new();
+    fs.insert_many(r"C:\work", 1);
+    let (ws, cx) = setup_workspace(cx, fs, r"C:\work");
+    let opened = ws.update(cx, |ws, _| ws.active_view().clone());
+    wait_until(cx, &opened, "external folder listed", loaded(r"C:\work"));
+    let mut session = ws.update(cx, |ws, cx| ws.session_snapshot(cx));
+    session.tabs[0].panes[0] = PathBuf::from(r"c:\WORK");
+    assert_ne!(session.tabs[0].panes[0], Path::new(r"C:\work"));
+    assert!(crate::explorer::same_folder(
+        &session.tabs[0].panes[0],
+        Path::new(r"C:\work")
+    ));
+    ws.update_in(cx, |ws, window, cx| {
+        ws.restore_session_before(&session, window, cx)
+    });
+    assert_eq!(
+        ws.update(cx, |ws, _| ws.tab_views().count()),
+        1,
+        "external open must not duplicate the saved folder"
+    );
+    assert_eq!(ws.update(cx, |ws, _| ws.active_view().clone()), opened);
+}
+
 /// A window closed while Home showed comes back on Home, over the folder it was opened from (#98).
 #[gpui::test]
 fn restores_home_from_the_last_session(cx: &mut TestAppContext) {

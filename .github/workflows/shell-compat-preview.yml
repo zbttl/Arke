@@ -1,0 +1,114 @@
+name: Shell compatibility preview
+
+on:
+  push:
+    branches: [dot/arke-shell-compat]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: shell-compat-preview
+  cancel-in-progress: false
+
+jobs:
+  windows:
+    if: github.repository == 'zbttl/Arke'
+    runs-on: windows-latest
+    timeout-minutes: 75
+    env:
+      CARGO_PROFILE_DEV_DEBUG: line-tables-only
+      CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
+      BASELINE: '2488504b57cdae68ce36e08374b39c6efdc27b37'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          shared-key: shell-compat-preview
+          workspaces: ". -> target"
+      - name: Check formatting
+        run: cargo fmt --all --check
+      - name: Verify the new tests fail with original implementation
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $paths = @('crates/app/src/explorer/navigation.rs', 'crates/app/src/workspace/restore.rs')
+          $tests = @(
+            'external_reveal_selects_a_new_file_without_a_watch_event',
+            'external_open_restores_equivalent_windows_path_without_duplicate'
+          )
+          try {
+            git restore "--source=$env:BASELINE" --worktree -- $paths
+            if ($LASTEXITCODE -ne 0) { throw 'Could not prepare baseline' }
+            foreach ($test in $tests) {
+              $output = @(cargo test --locked -p arke-app --lib $test | Out-String)
+              $code = $LASTEXITCODE
+              $output | Write-Host
+              $expected = 'test [^\r\n]*::' + [regex]::Escape($test) + ' \.\.\. FAILED'
+              $reason = if ($test -eq $tests[0]) {
+                'timed out waiting for: fresh file selected in the reused tab'
+              } else {
+                'external open must not duplicate the saved folder'
+              }
+              if (($code -eq 0) -or ($output -notmatch $expected) -or ($output -notmatch [regex]::Escape($reason))) {
+                throw "Did not reproduce the intended failure: $test"
+              }
+            }
+          } finally {
+            git restore --source=HEAD --worktree -- $paths
+            if ($LASTEXITCODE -ne 0) { throw 'Could not restore patched sources' }
+          }
+      - name: Verify both fixes
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $tests = @(
+            'external_reveal_selects_a_new_file_without_a_watch_event',
+            'external_open_restores_equivalent_windows_path_without_duplicate'
+          )
+          foreach ($test in $tests) {
+            $output = @(cargo test --locked -p arke-app --lib $test | Out-String)
+            $code = $LASTEXITCODE
+            $output | Write-Host
+            $expected = 'test [^\r\n]*::' + [regex]::Escape($test) + ' \.\.\. ok'
+            if (($code -ne 0) -or (($output -join '\n') -notmatch $expected)) {
+              throw "Did not pass the expected regression: $test"
+            }
+          }
+      - uses: taiki-e/install-action@cfdb7ed4ccc7c7dce37759eae89dc5674b469b39 # v2.90.3
+        with:
+          tool: cargo-about
+      - uses: ./.github/actions/install-inno-setup
+      - name: Build an unsigned installer and executable
+        shell: pwsh
+        env:
+          ARKE_REQUIRE_SETUP: "1"
+        run: |
+          $ErrorActionPreference = 'Stop'
+          $PSNativeCommandUseErrorActionPreference = $false
+          $release = Get-Content release.toml -Raw
+          try {
+            # A fork preview must not treat upstream release files as its updates.
+            'repo = ""' | Set-Content release.toml -Encoding utf8
+            cargo xtask build nightly --arch x64 --fast
+            if ($LASTEXITCODE -ne 0) { throw 'Arke preview build failed' }
+          } finally {
+            Set-Content release.toml -Value $release -NoNewline -Encoding utf8
+          }
+          $setup = @(Get-ChildItem dist-fast/*-setup.exe)
+          if ($setup.Count -ne 1) { throw 'Expected one x64 installer' }
+          Get-ChildItem dist-fast -Filter '*.exe' | Get-FileHash -Algorithm SHA256
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: arke-x64-preview-unsigned
+          path: |
+            dist-fast/*.exe
+            dist-fast/*.sha256
+            dist-fast/THIRD_PARTY_LICENSES.md
+          if-no-files-found: error
+          retention-days: 14

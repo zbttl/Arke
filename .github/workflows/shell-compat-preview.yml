@@ -2,7 +2,7 @@ name: Shell compatibility preview
 
 on:
   push:
-    branches: [dot/arke-shell-compat]
+    branches: [dot/arke-shell-compat, dot/merge-v0.15.1-shell-compat]
 
 permissions:
   contents: read
@@ -19,7 +19,7 @@ jobs:
     env:
       CARGO_PROFILE_DEV_DEBUG: line-tables-only
       CARGO_TARGET_X86_64_PC_WINDOWS_MSVC_LINKER: rust-lld
-      BASELINE: '2488504b57cdae68ce36e08374b39c6efdc27b37'
+      BASELINE: 'cbfdc017cd677908ac17f17ef2affb103f664a15'
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -62,14 +62,17 @@ jobs:
             git restore --source=HEAD --worktree -- $paths
             if ($LASTEXITCODE -ne 0) { throw 'Could not restore patched sources' }
           }
-      - name: Verify both fixes
+      - name: Verify the retained fixes and phone operations
         shell: pwsh
         run: |
           $ErrorActionPreference = 'Stop'
           $PSNativeCommandUseErrorActionPreference = $false
           $tests = @(
             'external_reveal_selects_a_new_file_without_a_watch_event',
-            'external_open_restores_equivalent_windows_path_without_duplicate'
+            'external_open_restores_equivalent_windows_path_without_duplicate',
+            'new_folder_reaches_writable_phone_storage',
+            'what_a_phone_does_not_allow_is_refused_at_once',
+            'files_and_folders_are_copied_into_a_phone_whole'
           )
           foreach ($test in $tests) {
             $output = @(cargo test --locked -p arke-app --lib $test | Out-String)

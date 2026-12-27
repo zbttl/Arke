@@ -118,7 +118,7 @@ fn external_open_restores_equivalent_windows_path_without_duplicate(cx: &mut Tes
         Path::new(r"C:\work")
     ));
     ws.update_in(cx, |ws, window, cx| {
-        ws.restore_session_before(&session, window, cx)
+        ws.restore_session_before(&session, window, cx);
     });
     assert_eq!(
         ws.update(cx, |ws, _| ws.tab_views().count()),

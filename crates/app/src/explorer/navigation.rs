@@ -1046,10 +1046,10 @@ impl Explorer {
     }
 
     /// A shell reveal can beat the watcher. Probe off the UI thread, then relist once if
-    /// the request is still current. Do not relist a share to chase a missing selection.
+    /// the request is still current. Only probe on-disk paths, excluding network shares.
     fn relist_missing_external_item(&self, path: PathBuf, name: Arc<str>, cx: &mut Context<Self>) {
         let leaf = Path::new(name.as_ref());
-        if leaf.file_name() != Some(leaf.as_os_str()) || arke_core::remote::is_remote(&path) {
+        if leaf.file_name() != Some(leaf.as_os_str()) || arke_core::site::off_disk(&path) {
             return;
         }
         let fs = Arc::clone(&self.services.fs);

@@ -21,6 +21,8 @@ concurrency:
 
 jobs:
   update:
+    # This upstream workflow writes a fixed upstream issue number; never run it on forks.
+    if: github.repository == 'Koimsurai/Arke'
     runs-on: ubuntu-latest
     timeout-minutes: 10
     permissions:

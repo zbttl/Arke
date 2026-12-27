@@ -2,7 +2,7 @@ name: Shell compatibility preview
 
 on:
   push:
-    branches: [dot/arke-shell-compat, dot/merge-v0.15.1-shell-compat, dot/arke-ci-*]
+    branches: [dot/arke-shell-compat, dot/merge-v0.15.1-shell-compat, dot/arke-ci-fixes-0151]
 
 permissions:
   contents: read
